@@ -1,0 +1,74 @@
+# Edge AI Service Configuration
+
+# Device information
+device:
+  id: "robot-001"
+  name: "巡逻机器人-1号"
+  location:
+    area_name: "3号入口"
+    lat: 22.544
+    lng: 114.032
+
+# Video source configuration
+video:
+  # Source type: rtsp, file, or camera
+  source_type: "rtsp"
+
+  # RTSP stream URL (if source_type is rtsp)
+  rtsp_url: "rtsp://admin:password@192.168.1.100:554/stream"
+
+  # Video file path (if source_type is file)
+  file_path: ""
+
+  # Camera index (if source_type is camera)
+  camera_index: 0
+
+  # Frame processing settings
+  fps: 10  # Process N frames per second
+  frame_skip: 3  # Process every N-th frame
+  resize_width: 640
+  resize_height: 480
+
+# Backend API configuration
+backend:
+  url: "http://localhost:8000"
+  ingest_endpoint: "/api/events/ingest"
+  timeout: 10
+  retry_attempts: 3
+  retry_delay: 2
+
+# Detection settings
+detection:
+  # YOLO model configuration
+  yolo:
+    model_path: "models/yolov8n.pt"  # Will auto-download if not exists
+    confidence_threshold: 0.5
+    iou_threshold: 0.45
+    device: "cpu"  # cuda or cpu
+
+  # Enable/disable specific detection types
+  enable_smoking: true
+  enable_fall: true
+  enable_smoke_fire: true
+  enable_trash: true
+  enable_fight: true
+
+  # Detection rules
+  fall_detection:
+    height_threshold: 0.3  # Body height ratio threshold
+    duration_seconds: 2  # Continuous duration to confirm fall
+
+  smoking_detection:
+    hand_to_mouth_distance: 50  # pixels
+    confidence_threshold: 0.6
+
+# Snapshot settings
+snapshot:
+  save_local: true
+  local_path: "snapshots/"
+  quality: 85  # JPEG quality 1-100
+
+# Logging
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+  file: "logs/edge-ai.log"

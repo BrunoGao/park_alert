@@ -1,0 +1,17 @@
+# Core dependencies
+opencv-python==4.9.0.80
+numpy==1.24.3
+requests==2.31.0
+pyyaml==6.0.1
+
+# Deep Learning
+torch==2.1.2
+torchvision==0.16.2
+ultralytics==8.1.10
+
+# Optional: Pose estimation (for fall detection)
+# mediapipe==0.10.9
+
+# Utilities
+python-dotenv==1.0.0
+loguru==0.7.2
