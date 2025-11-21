@@ -120,13 +120,8 @@ import { Picture, MagicStick } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import type { Event, EventType, EventStatus } from '@/types/event'
 import { updateEvent } from '@/api/events'
+import { explainEvent, type AIExplanation } from '@/api/llm'
 import dayjs from 'dayjs'
-
-interface AIExplanation {
-  explanation: string
-  suggestion: string
-  severity: string
-}
 
 const props = defineProps<{
   modelValue: boolean
@@ -241,21 +236,13 @@ const loadAIExplanation = async () => {
   loadingAI.value = true
 
   try {
-    // TODO: Call LLM service API
-    // For now, simulate response
-    await new Promise((resolve) => setTimeout(resolve, 1500))
-
-    aiExplanation.value = {
-      explanation: `检测到${getEventTypeName(props.event.event_type)}事件，位于${
-        props.event.location.area_name
-      }区域。`,
-      suggestion: '建议立即派遣工作人员前往现场核实情况并进行处理。',
-      severity: 'MEDIUM'
-    }
+    // Call LLM service API
+    const result = await explainEvent(props.event)
+    aiExplanation.value = result
 
     ElMessage.success('AI 分析完成')
   } catch (error) {
-    ElMessage.error('AI 分析失败')
+    ElMessage.error('AI 分析失败，请确保 LLM 服务已启动')
     console.error(error)
   } finally {
     loadingAI.value = false
