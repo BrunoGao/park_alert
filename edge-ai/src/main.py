@@ -3,7 +3,9 @@ Edge AI Service Main Entry Point
 """
 import sys
 import time
+import cv2
 from pathlib import Path
+from datetime import datetime
 from loguru import logger
 
 # Add parent directory to path for imports
@@ -11,6 +13,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.config_loader import ConfigLoader
 from src.video_stream import VideoStreamReader
+from src.detector import YOLODetector
+from src.pose_estimator import FallDetector
+from src.event_builder import EventBuilder
+from src.event_sender import EventSender
 
 
 def setup_logging(config: dict):
@@ -46,6 +52,25 @@ def setup_logging(config: dict):
     logger.info(f"Logging initialized at level: {log_level}")
 
 
+def save_snapshot(frame, snapshot_dir: Path, event_id: str) -> str:
+    """
+    Save frame snapshot to disk
+
+    Args:
+        frame: Frame to save
+        snapshot_dir: Directory to save snapshots
+        event_id: Event ID for filename
+
+    Returns:
+        Path to saved snapshot
+    """
+    snapshot_dir.mkdir(parents=True, exist_ok=True)
+    filename = f"{event_id}.jpg"
+    filepath = snapshot_dir / filename
+    cv2.imwrite(str(filepath), frame)
+    return str(filepath)
+
+
 def main():
     """Main entry point"""
     logger.info("=" * 60)
@@ -69,10 +94,45 @@ def main():
         logger.info(f"Device Name: {device_name}")
         logger.info(f"Area: {area_name}")
 
-        # Initialize video stream
+        # Initialize components
+        logger.info("Initializing detection modules...")
+
+        # Video stream
         video_config = config.get('video', {})
         video_reader = VideoStreamReader(video_config)
 
+        # YOLO detector
+        detection_config = config.get('detection', {})
+        yolo_config = detection_config.get('yolo', {})
+        detector = YOLODetector(yolo_config)
+
+        # Fall detector
+        fall_config = detection_config.get('fall_detection', {})
+        fall_detector = FallDetector(fall_config)
+
+        # Event builder
+        device_config = config.get('device', {})
+        event_builder = EventBuilder(device_config)
+
+        # Event sender
+        backend_config = config.get('backend', {})
+        event_sender = EventSender(backend_config)
+
+        # Test backend connection
+        if not event_sender.test_connection():
+            logger.warning("Backend not reachable. Events will fail to send.")
+
+        # Snapshot directory
+        snapshot_config = config.get('snapshot', {})
+        snapshot_dir = Path(snapshot_config.get('local_path', 'snapshots'))
+
+        # Feature flags
+        enable_fall = detection_config.get('enable_fall', True)
+        enable_trash = detection_config.get('enable_trash', True)
+
+        logger.info("All modules initialized successfully")
+
+        # Connect to video stream
         if not video_reader.connect():
             logger.error("Failed to connect to video source")
             return 1
@@ -82,6 +142,7 @@ def main():
         # Main processing loop
         frame_count = 0
         start_time = time.time()
+        last_event_times = {}  # Track last event time per type
 
         try:
             while True:
@@ -102,22 +163,67 @@ def main():
                     continue
 
                 frame_count += 1
+                frame_height = frame.shape[0]
 
-                # TODO: Call detector here (will be implemented in Task-2)
-                # detections = detector.detect(frame)
+                # Run YOLO detection
+                detections = detector.detect(frame)
 
-                # Log progress every 100 frames
+                # Process detections for different event types
+                events_to_send = []
+
+                # 1. Trash detection
+                if enable_trash and detections:
+                    trash_event = event_builder.build_trash_event(detections)
+                    if trash_event:
+                        if event_builder.should_trigger_event(
+                            "TRASH",
+                            trash_event['confidence'],
+                            last_event_times.get('TRASH')
+                        ):
+                            # Save snapshot
+                            snapshot_path = save_snapshot(frame, snapshot_dir, trash_event['event_id'])
+                            trash_event['media']['snapshot_url'] = snapshot_path
+
+                            events_to_send.append(trash_event)
+                            last_event_times['TRASH'] = datetime.utcnow()
+
+                # 2. Fall detection
+                if enable_fall:
+                    fall_events = fall_detector.update(detections, frame_height)
+                    for fall_data in fall_events:
+                        fall_event = event_builder.build_fall_event(fall_data)
+                        if event_builder.should_trigger_event(
+                            "FALL",
+                            fall_event['confidence'],
+                            last_event_times.get(f'FALL_{fall_data["person_id"]}'),
+                            cooldown_seconds=5
+                        ):
+                            # Save snapshot
+                            snapshot_path = save_snapshot(frame, snapshot_dir, fall_event['event_id'])
+                            fall_event['media']['snapshot_url'] = snapshot_path
+
+                            events_to_send.append(fall_event)
+                            last_event_times[f'FALL_{fall_data["person_id"]}'] = datetime.utcnow()
+
+                # Send events to backend
+                for event in events_to_send:
+                    event_sender.send_event(event)
+
+                # Log progress
                 if frame_count % 100 == 0:
                     elapsed = time.time() - start_time
                     fps = frame_count / elapsed
-                    logger.info(f"Processed {frame_count} frames, FPS: {fps:.2f}")
+                    stats = event_sender.get_statistics()
+                    logger.info(
+                        f"Processed {frame_count} frames, FPS: {fps:.2f}, "
+                        f"Events sent: {stats['sent']}, Failed: {stats['failed']}, "
+                        f"Detections: {len(detections)}"
+                    )
 
-                # For now, just show basic info
-                if frame_count % 30 == 0:
-                    logger.debug(f"Frame {frame_count}: shape={frame.shape}")
-
-                # Small delay to control processing rate
-                time.sleep(0.01)
+                # Debug info
+                if frame_count % 30 == 0 and detections:
+                    detected_labels = [d.label for d in detections]
+                    logger.debug(f"Frame {frame_count}: Detected {detected_labels}")
 
         except KeyboardInterrupt:
             logger.info("Received interrupt signal, shutting down...")
@@ -125,7 +231,17 @@ def main():
         finally:
             video_reader.release()
             elapsed = time.time() - start_time
-            logger.info(f"Processed {frame_count} frames in {elapsed:.2f} seconds")
+            stats = event_sender.get_statistics()
+
+            logger.info("=" * 60)
+            logger.info("Edge AI Service Statistics")
+            logger.info("=" * 60)
+            logger.info(f"Total frames processed: {frame_count}")
+            logger.info(f"Total time: {elapsed:.2f} seconds")
+            logger.info(f"Average FPS: {frame_count / elapsed:.2f}")
+            logger.info(f"Events sent: {stats['sent']}")
+            logger.info(f"Events failed: {stats['failed']}")
+            logger.info("=" * 60)
 
         logger.info("Edge AI Service stopped successfully")
         return 0

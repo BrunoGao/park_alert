@@ -20,11 +20,10 @@
               <div class="stat-label">总告警数</div>
               <div class="stat-value">{{ stats.total_events }}</div>
             </div>
-            <div class="stat-types">
-              <div v-for="item in stats.events_by_type" :key="item.event_type" class="stat-type-item">
-                <div class="type-name">{{ eventTypeNames[item.event_type] }}</div>
-                <div class="type-count">{{ item.count }}</div>
-              </div>
+
+            <!-- Chart visualization -->
+            <div class="chart-wrapper" v-if="stats.events_by_type.length > 0">
+              <StatsChart :data="stats.events_by_type" type="bar" />
             </div>
           </div>
           <el-empty v-else description="暂无数据" />
@@ -43,15 +42,18 @@
         </el-card>
       </div>
 
-      <!-- Center panel: Map placeholder -->
+      <!-- Center panel: Map and Charts -->
       <div class="center-panel">
         <el-card class="map-card">
-          <template #header>园区地图</template>
-          <div class="map-placeholder">
-            <el-icon :size="60"><Location /></el-icon>
-            <p>地图视图（待实现）</p>
-            <p class="hint">将显示园区平面图和告警点位</p>
+          <template #header>
+            <div class="card-header">
+              <span>事件类型分布</span>
+            </div>
+          </template>
+          <div v-if="stats && stats.events_by_type.length > 0" class="chart-wrapper large">
+            <StatsChart :data="stats.events_by_type" type="pie" />
           </div>
+          <el-empty v-else description="暂无数据" />
         </el-card>
       </div>
 
@@ -64,6 +66,40 @@
               <el-badge :value="events.length" type="danger" />
             </div>
           </template>
+
+          <!-- Filters -->
+          <div class="filters">
+            <el-select
+              v-model="selectedEventType"
+              placeholder="事件类型"
+              clearable
+              size="small"
+              @change="handleFilterChange"
+            >
+              <el-option
+                v-for="type in Object.keys(eventTypeNames)"
+                :key="type"
+                :label="eventTypeNames[type as EventType]"
+                :value="type"
+              />
+            </el-select>
+
+            <el-select
+              v-model="selectedStatus"
+              placeholder="状态"
+              clearable
+              size="small"
+              @change="handleFilterChange"
+            >
+              <el-option
+                v-for="status in Object.keys(eventStatusNames)"
+                :key="status"
+                :label="eventStatusNames[status as EventStatus]"
+                :value="status"
+              />
+            </el-select>
+          </div>
+
           <div class="events-list">
             <div
               v-for="event in events"
@@ -90,6 +126,13 @@
         </el-card>
       </div>
     </div>
+
+    <!-- Event Detail Dialog -->
+    <EventDetailDialog
+      v-model="showDetailDialog"
+      :event="selectedEvent"
+      @updated="handleEventUpdated"
+    />
   </div>
 </template>
 
@@ -100,11 +143,17 @@ import { useEventStore } from '@/stores/event'
 import { storeToRefs } from 'pinia'
 import type { Event, EventType, EventStatus } from '@/types/event'
 import dayjs from 'dayjs'
+import EventDetailDialog from '@/components/EventDetailDialog.vue'
+import StatsChart from '@/components/StatsChart.vue'
 
 const eventStore = useEventStore()
 const { events, stats } = storeToRefs(eventStore)
 
 const currentTime = ref('')
+const showDetailDialog = ref(false)
+const selectedEvent = ref<Event | null>(null)
+const selectedEventType = ref<EventType | null>(null)
+const selectedStatus = ref<EventStatus | null>(null)
 let timer: number | null = null
 
 // Event type names
@@ -161,14 +210,28 @@ const statusTagType = (status: EventStatus) => {
 
 // Handle event click
 const handleEventClick = (event: Event) => {
-  console.log('Event clicked:', event)
-  // TODO: Show event detail dialog
+  selectedEvent.value = event
+  showDetailDialog.value = true
+}
+
+// Handle filter change
+const handleFilterChange = async () => {
+  await eventStore.fetchEvents({
+    event_type: selectedEventType.value || undefined,
+    status: selectedStatus.value || undefined,
+    page_size: 50
+  })
+}
+
+// Handle event updated
+const handleEventUpdated = async () => {
+  await refreshData()
 }
 
 // Refresh data
 const refreshData = async () => {
   await Promise.all([
-    eventStore.fetchEvents({ status: 'NEW' as EventStatus, page_size: 50 }),
+    handleFilterChange(),
     eventStore.fetchStats(1)
   ])
 }
@@ -384,5 +447,26 @@ onUnmounted(() => {
 .event-confidence {
   color: #909399;
   font-size: 12px;
+}
+
+.filters {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 0 4px;
+}
+
+.filters .el-select {
+  flex: 1;
+}
+
+.chart-wrapper {
+  height: 200px;
+  margin-top: 16px;
+}
+
+.chart-wrapper.large {
+  height: 100%;
+  min-height: 400px;
 }
 </style>
