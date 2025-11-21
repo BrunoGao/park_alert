@@ -1,0 +1,141 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:14-alpine
+    container_name: park_alert_postgres
+    environment:
+      POSTGRES_DB: park_alert
+      POSTGRES_USER: park_user
+      POSTGRES_PASSWORD: park_pass_2024
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U park_user -d park_alert"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - park_network
+
+  # Backend API Service
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: park_alert_backend
+    environment:
+      DATABASE_URL: postgresql://park_user:park_pass_2024@postgres:5432/park_alert
+      CORS_ORIGINS: http://localhost:5173,http://localhost:3000
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    volumes:
+      - ./backend:/app
+      - backend_media:/app/media
+    networks:
+      - park_network
+    restart: unless-stopped
+
+  # LLM Service
+  llm-service:
+    build:
+      context: ./llm-service
+      dockerfile: Dockerfile
+    container_name: park_alert_llm
+    environment:
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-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}
+      OPENROUTER_MODEL: anthropic/claude-3.5-sonnet
+      API_HOST: 0.0.0.0
+      API_PORT: 8001
+      BACKEND_API_URL: http://backend:8000
+      DEBUG: "True"
+      LOG_LEVEL: INFO
+    ports:
+      - "8001:8001"
+    depends_on:
+      - backend
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - park_network
+    restart: unless-stopped
+
+  # Web Dashboard
+  web-dashboard:
+    build:
+      context: ./web-dashboard
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: http://localhost:8000
+        VITE_LLM_API_URL: http://localhost:8001
+    container_name: park_alert_web
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+      - llm-service
+    networks:
+      - park_network
+    restart: unless-stopped
+
+  # Edge AI Service (Optional - uncomment if needed)
+  # edge-ai:
+  #   build:
+  #     context: ./edge-ai
+  #     dockerfile: Dockerfile
+  #   container_name: park_alert_edge_ai
+  #   environment:
+  #     BACKEND_URL: http://backend:8000
+  #   volumes:
+  #     - ./edge-ai/configs:/app/configs
+  #     - ./edge-ai/snapshots:/app/snapshots
+  #     - /dev/video0:/dev/video0  # For camera access
+  #   depends_on:
+  #     - backend
+  #   networks:
+  #     - park_network
+  #   restart: unless-stopped
+  #   privileged: true  # Required for camera access
+
+  # Portainer - Container Management UI
+  portainer:
+    image: portainer/portainer-ce:latest
+    container_name: park_alert_portainer
+    ports:
+      - "9000:9000"
+      - "9443:9443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+    networks:
+      - park_network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    driver: local
+  backend_media:
+    driver: local
+  portainer_data:
+    driver: local
+
+networks:
+  park_network:
+    driver: bridge

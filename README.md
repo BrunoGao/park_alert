@@ -21,49 +21,100 @@ park_alert/
 - ✅ 垃圾告警
 - ✅ 打架斗殴告警（基础检测）
 
-## 快速开始
+## 🚀 快速开始
 
-### 环境要求
+### 方式一：Docker 一键启动（推荐）
 
+**最简单的启动方式，适合生产环境和快速演示：**
+
+```bash
+# 1. 配置环境变量
+cp .env.example .env
+# 编辑 .env 文件，设置 OPENROUTER_API_KEY
+
+# 2. 一键启动所有服务
+make docker-up
+
+# 3. 访问服务
+# 前端大屏: http://localhost:5173
+# 后端 API: http://localhost:8000/docs
+# LLM 服务: http://localhost:8001/docs
+# Portainer 监控: http://localhost:9000
+```
+
+**常用命令：**
+```bash
+make docker-status  # 查看服务状态
+make docker-logs    # 查看日志
+make docker-down    # 停止服务
+make help           # 查看所有可用命令
+```
+
+### 方式二：本地开发环境
+
+**适合开发调试，代码修改实时生效：**
+
+**环境要求：**
 - Python 3.10+
 - Node.js 18+
 - PostgreSQL 14+
-- Docker (可选)
 
-### 模块部署
-
-#### 1. 边缘AI服务 (edge-ai)
+**启动步骤：**
 ```bash
-cd edge-ai
-pip install -r requirements.txt
-python src/main.py
+# 1. 安装依赖
+make install
+
+# 2. 启动数据库（Docker 方式）
+docker run -d --name park_alert_postgres \
+  -e POSTGRES_DB=park_alert \
+  -e POSTGRES_USER=park_user \
+  -e POSTGRES_PASSWORD=park_pass_2024 \
+  -p 5432:5432 postgres:14-alpine
+
+# 3. 启动所有服务
+make local-start
+
+# 4. 访问服务
+# 前端大屏: http://localhost:5173
+# 后端 API: http://localhost:8000/docs
+# LLM 服务: http://localhost:8001/docs
 ```
 
-#### 2. 后端服务 (backend)
+**常用命令：**
 ```bash
-cd backend
-pip install -r requirements.txt
-uvicorn app.main:app --reload
+make local-status   # 查看服务状态
+make local-logs     # 查看日志
+make local-stop     # 停止服务
 ```
 
-#### 3. 前端大屏 (web-dashboard)
+### 服务管理
+
 ```bash
-cd web-dashboard
-npm install
-npm run dev
+# 查看所有可用命令
+make help
+
+# 查看服务状态
+make status         # Docker 方式
+make local-status   # 本地方式
+
+# 查看实时日志
+make logs           # Docker 方式
+./scripts/logs.sh backend -f  # 本地方式
+
+# 重启服务
+make restart        # Docker 方式
+make local-restart  # 本地方式
+
+# 清理环境
+make clean          # 清理日志
+make clean-all      # 完全清理（包括数据）
 ```
 
-#### 4. LLM解释服务 (llm-service)
-```bash
-cd llm-service
-pip install -r requirements.txt
-export OPENROUTER_API_KEY=your_key_here
-uvicorn app.main:app --port 8001 --reload
-```
+## 📚 文档
 
-## 文档
-
-详细文档请查看 `docs/` 目录。
+- [部署指南](docs/DEPLOYMENT.md) - 详细的部署和启动说明
+- [项目总结](docs/PROJECT_SUMMARY.md) - 项目功能和实现细节
+- [模块文档](docs/) - 各模块详细文档
 
 ## 技术栈
 
